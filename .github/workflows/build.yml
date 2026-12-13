@@ -115,11 +115,22 @@ jobs:
                   getWindow().setStatusBarColor(Color.WHITE);
                   getWindow().setNavigationBarColor(Color.TRANSPARENT);
                   View root = findViewById(android.R.id.content);
-                  root.setBackgroundColor(Color.WHITE);
+                  // شريط أبيض يطفو فوق الشاشة (لا يصغّرها ولا يزيحها للأسفل)
+                  final View topBar = new View(this);
+                  topBar.setBackgroundColor(Color.WHITE);
+                  topBar.setElevation(100f);
+                  ((android.widget.FrameLayout) root).addView(topBar,
+                      new android.widget.FrameLayout.LayoutParams(
+                          android.view.ViewGroup.LayoutParams.MATCH_PARENT, 0, android.view.Gravity.TOP));
                   ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
                       Insets ime = insets.getInsets(WindowInsetsCompat.Type.ime());
                       Insets bars = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.statusBars());
-                      v.setPadding(0, bars.top, 0, ime.bottom);
+                      v.setPadding(0, 0, 0, ime.bottom);
+                      android.view.ViewGroup.LayoutParams lp = topBar.getLayoutParams();
+                      if (lp.height != bars.top) {
+                          lp.height = bars.top;
+                          topBar.setLayoutParams(lp);
+                      }
                       return insets;
                   });
                   root.setOnTouchListener((v, event) -> handleEdgeSwipe(event));
