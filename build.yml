@@ -82,7 +82,7 @@ jobs:
           sed -i 's|<style name="AppTheme.NoActionBar"[^>]*>|&\n        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>|' "$STYLES"
           # اتجاه عمودي فقط
           sed -i '0,/<activity/s//<activity android:screenOrientation="portrait"/' "$MANIFEST"
-          # إخفاء شريط الحالة وأزرار النظام (ملء الشاشة الحقيقي)
+          # شريط الحالة (الساعة والبطارية) ظاهر فوق المحتوى بأيقونات بيضاء، وأزرار النظام السفلية مخفية
           cat > android/app/src/main/java/com/bok/app/MainActivity.java <<'JAVA'
           package com.bok.app;
 
@@ -110,12 +110,25 @@ jobs:
                   super.onCreate(savedInstanceState);
                   getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
                   WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
-                  getWindow().setStatusBarColor(Color.TRANSPARENT);
+                  getWindow().setStatusBarColor(Color.WHITE);
                   getWindow().setNavigationBarColor(Color.TRANSPARENT);
                   View root = findViewById(android.R.id.content);
+                  // شريط أبيض يطفو فوق الشاشة (لا يصغّرها ولا يزيحها للأسفل)
+                  final View topBar = new View(this);
+                  topBar.setBackgroundColor(Color.WHITE);
+                  topBar.setElevation(100f);
+                  ((android.widget.FrameLayout) root).addView(topBar,
+                      new android.widget.FrameLayout.LayoutParams(
+                          android.view.ViewGroup.LayoutParams.MATCH_PARENT, 0, android.view.Gravity.TOP));
                   ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
                       Insets ime = insets.getInsets(WindowInsetsCompat.Type.ime());
+                      Insets bars = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.statusBars());
                       v.setPadding(0, 0, 0, ime.bottom);
+                      android.view.ViewGroup.LayoutParams lp = topBar.getLayoutParams();
+                      if (lp.height != bars.top) {
+                          lp.height = bars.top;
+                          topBar.setLayoutParams(lp);
+                      }
                       return insets;
                   });
                   root.setOnTouchListener((v, event) -> handleEdgeSwipe(event));
@@ -194,6 +207,8 @@ jobs:
               private void hideBars() {
                   WindowInsetsControllerCompat c = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
                   c.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                  // إخفاء شريط الحالة (الساعة والبطارية والإشعارات) وأزرار النظام،
+                  // ويبقى في الأعلى شريط أبيض فارغ بنفس ارتفاع شريط الحالة
                   c.hide(WindowInsetsCompat.Type.systemBars());
               }
           }
@@ -211,5 +226,4 @@ jobs:
         with:
           name: BOK-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
-
           
