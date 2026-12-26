@@ -107,8 +107,6 @@ jobs:
 
               @Override
               public void onCreate(Bundle savedInstanceState) {
-                  // منع لقطة الشاشة وتسجيل الشاشة في كل التطبيق
-                  getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE);
                   super.onCreate(savedInstanceState);
                   getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
                   WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
@@ -127,13 +125,78 @@ jobs:
                       Insets bars = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.statusBars());
                       v.setPadding(0, 0, 0, ime.bottom);
                       android.view.ViewGroup.LayoutParams lp = topBar.getLayoutParams();
-                      if (lp.height != bars.top) {
-                          lp.height = bars.top;
+                      // 60% من ارتفاع شريط الحالة (غيّر 0.6f لتكبير أو تصغير الشريط)
+                      int barH = Math.round(bars.top * 0.6f);
+                      if (lp.height != barH) {
+                          lp.height = barH;
                           topBar.setLayoutParams(lp);
                       }
                       return insets;
                   });
                   root.setOnTouchListener((v, event) -> handleEdgeSwipe(event));
+                  // جسر لتشغيل/إيقاف منع لقطة الشاشة من صفحة الويب حسب الشاشة.
+                  // الافتراضي: اللقطة مسموحة. من الصفحة: AndroidSecure.setSecure(true) للمنع، وfalse للسماح.
+                  getBridge().getWebView().addJavascriptInterface(new Object() {
+                      @android.webkit.JavascriptInterface
+                      public void setSecure(final boolean on) {
+                          runOnUiThread(() -> {
+                              if (on) {
+                                  getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE);
+                              } else {
+                                  getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                              }
+                          });
+                      }
+                  }, "AndroidSecure");
+                  // جسر لحفظ صورة في معرض الهاتف (مجلد Pictures/BOK).
+                  // من الصفحة: AndroidSave.saveImage(dataUrl, "name.png") يرجع true عند النجاح.
+                  getBridge().getWebView().addJavascriptInterface(new Object() {
+                      @android.webkit.JavascriptInterface
+                      public boolean saveImage(String dataUrl, String name) {
+                          try {
+                              String b64 = dataUrl.contains(",") ? dataUrl.substring(dataUrl.indexOf(',') + 1) : dataUrl;
+                              byte[] bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT);
+                              String mime = dataUrl.startsWith("data:image/jpeg") ? "image/jpeg" : (dataUrl.startsWith("data:image/webp") ? "image/webp" : "image/png");
+                              android.content.ContentValues cv = new android.content.ContentValues();
+                              cv.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name);
+                              cv.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mime);
+                              if (android.os.Build.VERSION.SDK_INT >= 29) {
+                                  cv.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/BOK");
+                              }
+                              android.net.Uri uri = getContentResolver().insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv);
+                              if (uri == null) return false;
+                              try (java.io.OutputStream os = getContentResolver().openOutputStream(uri)) {
+                                  os.write(bytes);
+                              }
+                              runOnUiThread(() -> android.widget.Toast.makeText(MainActivity.this, "تم حفظ الصورة في المعرض", android.widget.Toast.LENGTH_SHORT).show());
+                              return true;
+                          } catch (Exception e) {
+                              e.printStackTrace();
+                              return false;
+                          }
+                      }
+                  }, "AndroidSave");
+                  // يلتقط أي زر تنزيل في أي شاشة (حتى لو كان الكود مشفرًا) ويحفظ الصورة في المعرض.
+                  // data: وblob: تُحفظ في Pictures/BOK، وروابط الإنترنت تُنزَّل في مجلد التنزيلات.
+                  getBridge().getWebView().setDownloadListener((url, userAgent, contentDisposition, mimetype, contentLength) -> {
+                      try {
+                          if (url.startsWith("data:") || url.startsWith("blob:")) {
+                              String ext = ".png";
+                              if (mimetype != null && mimetype.contains("jpeg")) ext = ".jpg";
+                              else if (mimetype != null && mimetype.contains("webp")) ext = ".webp";
+                              String fname = "BOK_" + System.currentTimeMillis() + ext;
+                              String js = "fetch('" + url.replace("'", "\\'") + "').then(function(r){return r.blob();}).then(function(b){var f=new FileReader();f.onload=function(){AndroidSave.saveImage(f.result,'" + fname + "');};f.readAsDataURL(b);});";
+                              getBridge().getWebView().evaluateJavascript(js, null);
+                          } else {
+                              android.app.DownloadManager.Request req = new android.app.DownloadManager.Request(android.net.Uri.parse(url));
+                              req.setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+                              req.setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, android.webkit.URLUtil.guessFileName(url, contentDisposition, mimetype));
+                              ((android.app.DownloadManager) getSystemService(DOWNLOAD_SERVICE)).enqueue(req);
+                          }
+                      } catch (Exception e) {
+                          e.printStackTrace();
+                      }
+                  });
                   // يعترض زر/إيماءة الرجوع الحقيقية في أندرويد (بما فيها إيماءة الرجوع التنبؤي
                   // في أندرويد 13 فما فوق) ويمرّرها لنفس دالة goBack في صفحة الويب، بدل أن يغلق
                   // أندرويد النشاط افتراضيًا. لا يغيّر أو يزيل كاشف السحب اليدوي أعلاه.
