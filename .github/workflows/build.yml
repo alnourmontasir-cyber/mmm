@@ -165,6 +165,10 @@ jobs:
                 var st=w.document.createElement('style');
                 st.textContent='[data-bok-hide]{visibility:hidden !important}';
                 root.appendChild(st);
+                // المسح يحدث فقط بعد أي ضغطة (وقت ظهور الرسالة)، وليس بشكل متكرر
+                w.document.addEventListener('click',function(){
+                  [0,100,300,700,1500].forEach(function(ms){setTimeout(function(){scanText(w);},ms);});
+                },true);
                 new w.MutationObserver(function(ms){
                   for(var i=0;i<ms.length;i++){
                     var m=ms[i];
@@ -176,14 +180,14 @@ jobs:
             }
             function visit(w,depth){
               try{
-                patch(w);watch(w);scanText(w);
+                patch(w);watch(w);
                 if(depth>4) return;
                 var fs=w.document.getElementsByTagName('iframe');
                 for(var i=0;i<fs.length;i++){try{visit(fs[i].contentWindow,depth+1);}catch(e){}}
               }catch(e){}
             }
             visit(window,0);
-            setInterval(function(){visit(window,0);},400);
+            setInterval(function(){visit(window,0);},1000);
           })();
           JS
           python3 - <<'PY2'
