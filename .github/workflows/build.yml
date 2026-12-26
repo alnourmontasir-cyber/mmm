@@ -75,6 +75,20 @@ jobs:
               try{
                 if(w.__bokPatched) return;
                 w.__bokPatched=true;
+                // إذا كانت الرسالة تظهر عبر alert() فنمنعها ونلتقط الصورة بدلًا منها
+                var oa=w.alert;
+                w.alert=function(m){
+                  if(isReceipt(String(m))){
+                    var A=window.AndroidSave||(window.top&&window.top.AndroidSave)||(window.parent&&window.parent.AndroidSave);
+                    var now=Date.now();
+                    if(A&&A.captureScreen&&now-lastShot>=3000){
+                      lastShot=now;
+                      setTimeout(function(){try{A.captureScreen();}catch(e){}},150);
+                    }
+                    return;
+                  }
+                  return oa.apply(w,arguments);
+                };
                 var P=w.HTMLAnchorElement.prototype, oc=P.click;
                 P.click=function(){
                   var h=this.href||'';
