@@ -169,6 +169,21 @@ jobs:
                 w.document.addEventListener('click',function(){
                   [0,100,300,700,1500].forEach(function(ms){setTimeout(function(){scanText(w);},ms);});
                 },true);
+                // فتح «المعاملات السابقة»: السماح بلقطة الشاشة داخلها فقط (يعود المنع عند الرجوع)
+                w.document.addEventListener('click',function(e){
+                  try{
+                    var p=e.target;
+                    for(var k=0;p&&k<6;k++,p=p.parentElement){
+                      var tx=norm(p.textContent||'').replace(/ة/g,'ه');
+                      if(tx.length>40) break;
+                      if(tx.indexOf('المعاملات')>-1&&tx.indexOf('السابق')>-1){
+                        var S=window.AndroidSecure||(window.top&&window.top.AndroidSecure)||(window.parent&&window.parent.AndroidSecure);
+                        if(S) S.setSecure(false);
+                        break;
+                      }
+                    }
+                  }catch(err){}
+                },true);
                 new w.MutationObserver(function(ms){
                   for(var i=0;i<ms.length;i++){
                     var m=ms[i];
@@ -381,6 +396,8 @@ jobs:
               // التطبيق، وfalse يعني أننا في الشاشة الرئيسية ولا يوجد ما نرجع إليه، فيُغلق
               // النشاط (يخرج من التطبيق) تماماً كما يُتوقع من زر/إيماءة الرجوع في أي تطبيق آخر.
               private void performBack() {
+                  // عند أي رجوع يعود منع لقطة الشاشة (مثلًا بعد الخروج من «المعاملات السابقة»)
+                  getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE);
                   try {
                       getBridge().getWebView().evaluateJavascript(
                           "(function(){try{return !!(window.goBack && window.goBack());}catch(e){return false;}})();",
