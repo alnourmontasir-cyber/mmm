@@ -107,6 +107,26 @@ jobs:
               t=norm(t);
               return t.indexOf('تم ')>-1 && (t.indexOf('تحميل')>-1||t.indexOf('تنزيل')>-1) && t.indexOf('يصال')>-1;
             }
+            // شاشة «التحميل...» التي تظهر عند الضغط على زر التحميل (النص كله فقط، فلا تُمَسّ كلمة «تحميل» وحدها)
+            // حالة: هل نحن داخل «المعاملات السابقة»، ومتى ضُغط زر التحميل آخر مرة
+            var S={inTx:false,dl:0};
+            window.__bokTxReset=function(){S.inTx=false;};
+            function loadingOn(){return S.inTx&&Date.now()-S.dl<6000;}
+            function mark(o,loading){
+              if(!loading){
+                if(!o.hasAttribute('data-bok-hide')) o.setAttribute('data-bok-hide','1');
+                return;
+              }
+              if(!o.hasAttribute('data-bok-load')){
+                o.setAttribute('data-bok-load','1');
+                var left=Math.max(500,6000-(Date.now()-S.dl));
+                setTimeout(function(){try{o.removeAttribute('data-bok-load');}catch(e){}},left);
+              }
+            }
+            function isLoading(t){
+              t=norm(t).trim();
+              return /^(جاري\s*)?(ال)?تحميل\s*(\.{2,}|…)$/.test(t) || /^جاري\s*(ال)?تحميل\s*(\.{2,}|…)?$/.test(t);
+            }
             function visible(w,el){
               try{
                 if(!el.getClientRects().length) return false;
@@ -120,7 +140,7 @@ jobs:
               var p=el;
               while(p.parentElement&&p.parentElement!==d.body&&p.parentElement!==d.documentElement){
                 var pt=p.parentElement.textContent;
-                if(pt&&pt.length<=80&&isReceipt(pt)) p=p.parentElement; else break;
+                if(pt&&pt.length<=80&&(isReceipt(pt)||isLoading(pt))) p=p.parentElement; else break;
               }
               return p;
             }
@@ -132,9 +152,10 @@ jobs:
                 var tw=d.createTreeWalker(d.body,4,null,false), x;
                 while((x=tw.nextNode())){
                   var v=x.nodeValue;
-                  if(v&&v.length<=80&&isReceipt(v)&&x.parentElement){
-                    var o=outer(x.parentElement,d);
-                    if(!o.hasAttribute('data-bok-hide')) o.setAttribute('data-bok-hide','1');
+                  var rc=v&&v.length<=80&&isReceipt(v);
+                  var ld=v&&v.length<=80&&!rc&&isLoading(v)&&loadingOn();
+                  if((rc||ld)&&x.parentElement){
+                    mark(outer(x.parentElement,d),ld);
                   }
                 }
               }catch(e){}
@@ -144,11 +165,13 @@ jobs:
                 var el=n.nodeType===1?n:n.parentElement;
                 if(!el) return;
                 var t=el.textContent;
-                if(!t||t.length>80||!isReceipt(t)) return;
-                if(kind==='attributes'&&m&&m.attributeName==='data-bok-hide') return;
-                // إخفاء رسالة الصفحة نهائيًا (قاعدة CSS على العلامة، قبل أن تُرسم على الشاشة)
-                var o=outer(el,w.document);
-                if(!o.hasAttribute('data-bok-hide')) o.setAttribute('data-bok-hide','1');
+                if(!t||t.length>80) return;
+                var rc=isReceipt(t), ld=!rc&&isLoading(t)&&loadingOn();
+                if(!rc&&!ld) return;
+                if(kind==='attributes'&&m&&(m.attributeName==='data-bok-hide'||m.attributeName==='data-bok-load')) return;
+                // إخفاء رسالة «تم تحميل الإيصال» نهائيًا، وشاشة «التحميل...» مؤقتًا بعد ضغط زر التحميل داخل المعاملات فقط
+                mark(outer(el,w.document),ld);
+                if(!rc) return;
                 var now=Date.now();
                 if(now-lastShot<5000) return;
                 lastShot=now;
@@ -163,23 +186,24 @@ jobs:
                 if(!root||w.__bokObsRoot===root) return;
                 w.__bokObsRoot=root;
                 var st=w.document.createElement('style');
-                st.textContent='[data-bok-hide]{visibility:hidden !important}';
+                st.textContent='[data-bok-hide],[data-bok-load]{visibility:hidden !important}';
                 root.appendChild(st);
                 // المسح يحدث فقط بعد أي ضغطة (وقت ظهور الرسالة)، وليس بشكل متكرر
                 w.document.addEventListener('click',function(){
                   [0,100,300,700,1500].forEach(function(ms){setTimeout(function(){scanText(w);},ms);});
                 },true);
-                // فتح «المعاملات السابقة»: السماح بلقطة الشاشة داخلها فقط (يعود المنع عند الرجوع)
+                // دخول «المعاملات السابقة» أو ضغط زر التحميل (ضغطات حقيقية فقط)
                 w.document.addEventListener('click',function(e){
                   try{
+                    if(!e.isTrusted) return;
                     var p=e.target;
                     for(var k=0;p&&k<6;k++,p=p.parentElement){
-                      var tx=norm(p.textContent||'').replace(/ة/g,'ه').trim();
+                      var lab=(p.getAttribute&&(p.getAttribute('aria-label')||p.getAttribute('title')))||'';
+                      var tx=norm((p.textContent||'')+' '+lab).replace(/ة/g,'ه').trim();
                       if(!tx) continue;
-                      // أول عنصر أب فيه نص: يجب أن يكون هو زر «المعاملات السابقة» نفسه (نص قصير) وليس الشريط كله
-                      if(tx.length<=24&&tx.indexOf('المعاملات')>-1&&tx.indexOf('السابق')>-1){
-                        var S=window.AndroidSecure||(window.top&&window.top.AndroidSecure)||(window.parent&&window.parent.AndroidSecure);
-                        if(S) S.setSecure(false);
+                      if(tx.length<=30){
+                        if(tx.indexOf('المعاملات')>-1&&tx.indexOf('السابق')>-1) S.inTx=true;
+                        else if(tx.indexOf('تحميل')>-1||tx.indexOf('تنزيل')>-1) S.dl=Date.now();
                       }
                       break;
                     }
@@ -397,8 +421,11 @@ jobs:
               // التطبيق، وfalse يعني أننا في الشاشة الرئيسية ولا يوجد ما نرجع إليه، فيُغلق
               // النشاط (يخرج من التطبيق) تماماً كما يُتوقع من زر/إيماءة الرجوع في أي تطبيق آخر.
               private void performBack() {
-                  // عند أي رجوع يعود منع لقطة الشاشة (مثلًا بعد الخروج من «المعاملات السابقة»)
-                  getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE);
+                  try {
+                      getBridge().getWebView().evaluateJavascript("window.__bokTxReset&&window.__bokTxReset();", null);
+                  } catch (Exception e) {
+                      e.printStackTrace();
+                  }
                   try {
                       getBridge().getWebView().evaluateJavascript(
                           "(function(){try{return !!(window.goBack && window.goBack());}catch(e){return false;}})();",
