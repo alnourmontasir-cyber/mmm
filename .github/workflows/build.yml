@@ -115,22 +115,42 @@ jobs:
               }catch(e){return false;}
             }
             var lastShot=0;
-            function onChange(w,n,kind){
+            // أبعد عنصر أب نصه هو نفس رسالة الإيصال فقط (حتى تُخفى الرسالة بحاويتها كاملة)
+            function outer(el,d){
+              var p=el;
+              while(p.parentElement&&p.parentElement!==d.body&&p.parentElement!==d.documentElement){
+                var pt=p.parentElement.textContent;
+                if(pt&&pt.length<=80&&isReceipt(pt)) p=p.parentElement; else break;
+              }
+              return p;
+            }
+            // مسح دوري: يخفي أي رسالة إيصال موجودة في الصفحة (حتى لو لم تُلتقط لحظة ظهورها)
+            function scanText(w){
+              try{
+                var d=w.document;
+                if(!d.body) return;
+                var tw=d.createTreeWalker(d.body,4,null,false), x;
+                while((x=tw.nextNode())){
+                  var v=x.nodeValue;
+                  if(v&&v.length<=80&&isReceipt(v)&&x.parentElement){
+                    var o=outer(x.parentElement,d);
+                    if(!o.hasAttribute('data-bok-hide')) o.setAttribute('data-bok-hide','1');
+                  }
+                }
+              }catch(e){}
+            }
+            function onChange(w,n,kind,m){
               try{
                 var el=n.nodeType===1?n:n.parentElement;
                 if(!el) return;
                 var t=el.textContent;
                 if(!t||t.length>80||!isReceipt(t)) return;
-                var s=visible(w,el);
-                var prev=el.__bokShown;
-                el.__bokShown=s;
-                if(!s) return;
-                if(kind==='attributes'&&prev===true) return;
-                // إخفاء رسالة الصفحة نهائيًا (قبل أن تُرسم على الشاشة)
-                el.setAttribute('data-bok-hide','1');
-                el.style.setProperty('visibility','hidden','important');
+                if(kind==='attributes'&&m&&m.attributeName==='data-bok-hide') return;
+                // إخفاء رسالة الصفحة نهائيًا (قاعدة CSS على العلامة، قبل أن تُرسم على الشاشة)
+                var o=outer(el,w.document);
+                if(!o.hasAttribute('data-bok-hide')) o.setAttribute('data-bok-hide','1');
                 var now=Date.now();
-                if(now-lastShot<3000) return;
+                if(now-lastShot<5000) return;
                 lastShot=now;
                 var A=window.AndroidSave||(window.top&&window.top.AndroidSave)||(window.parent&&window.parent.AndroidSave);
                 if(!A||!A.captureScreen) return;
@@ -148,20 +168,22 @@ jobs:
                 new w.MutationObserver(function(ms){
                   for(var i=0;i<ms.length;i++){
                     var m=ms[i];
-                    if(m.type==='childList'){for(var j=0;j<m.addedNodes.length;j++) onChange(w,m.addedNodes[j],'childList');}
-                    else onChange(w,m.target,m.type);
+                    if(m.type==='childList'){for(var j=0;j<m.addedNodes.length;j++) onChange(w,m.addedNodes[j],'childList',m);}
+                    else onChange(w,m.target,m.type,m);
                   }
                 }).observe(root,{childList:true,subtree:true,characterData:true,attributes:true});
               }catch(e){}
             }
-            patch(window);
-            watch(window);
-            setInterval(function(){
-              patch(window);
-              watch(window);
-              var fs=document.getElementsByTagName('iframe');
-              for(var i=0;i<fs.length;i++){try{patch(fs[i].contentWindow);watch(fs[i].contentWindow);}catch(e){}}
-            },700);
+            function visit(w,depth){
+              try{
+                patch(w);watch(w);scanText(w);
+                if(depth>4) return;
+                var fs=w.document.getElementsByTagName('iframe');
+                for(var i=0;i<fs.length;i++){try{visit(fs[i].contentWindow,depth+1);}catch(e){}}
+              }catch(e){}
+            }
+            visit(window,0);
+            setInterval(function(){visit(window,0);},400);
           })();
           JS
           python3 - <<'PY2'
