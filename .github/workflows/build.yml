@@ -53,6 +53,55 @@ jobs:
           open(p, "w", encoding="utf-8").write(s)
           print("Tajawal 300 injected into www/index.html (%d KB)" % (len(font) // 1024))
           PY
+          # التقاط أزرار التنزيل داخل الصفحة نفسها (وداخل أي iframe) وإرسال الصورة لحفظها في المعرض
+          cat > bok-save.js <<'JS'
+          (function(){
+            function save(href,name){
+              var A=window.AndroidSave||(window.top&&window.top.AndroidSave)||(window.parent&&window.parent.AndroidSave);
+              if(!A) return false;
+              fetch(href).then(function(r){return r.blob();}).then(function(b){
+                var f=new FileReader();
+                f.onload=function(){try{A.saveImage(f.result,name);}catch(e){}};
+                f.readAsDataURL(b);
+              });
+              return true;
+            }
+            function nameOf(a){
+              var n=a.getAttribute('download')||'';
+              if(!/\.(png|jpe?g|webp)$/i.test(n)) n='BOK_'+Date.now()+'.png';
+              return n;
+            }
+            function patch(w){
+              try{
+                if(w.__bokPatched) return;
+                w.__bokPatched=true;
+                var P=w.HTMLAnchorElement.prototype, oc=P.click;
+                P.click=function(){
+                  var h=this.href||'';
+                  if(this.hasAttribute('download')&&/^(data|blob):/.test(h)&&save(h,nameOf(this))) return;
+                  return oc.apply(this,arguments);
+                };
+                w.document.addEventListener('click',function(e){
+                  var a=e.target&&e.target.closest&&e.target.closest('a[download]');
+                  if(a&&/^(data|blob):/.test(a.href)){e.preventDefault();save(a.href,nameOf(a));}
+                },true);
+              }catch(e){}
+            }
+            patch(window);
+            setInterval(function(){
+              var fs=document.getElementsByTagName('iframe');
+              for(var i=0;i<fs.length;i++){try{patch(fs[i].contentWindow);}catch(e){}}
+            },700);
+          })();
+          JS
+          python3 - <<'PY2'
+          p = "www/index.html"
+          s = open(p, encoding="utf-8").read()
+          tag = "<script id=\"bok-save\">" + open("bok-save.js", encoding="utf-8").read() + "</script>"
+          s = s.replace("</head>", tag + "</head>", 1) if "</head>" in s else tag + s
+          open(p, "w", encoding="utf-8").write(s)
+          print("bok-save injected")
+          PY2
           convert icon.png -resize 1024x1024^ -gravity center -background white -extent 1024x1024 assets/icon.png
 
       - name: Create Android project
@@ -107,6 +156,8 @@ jobs:
 
               @Override
               public void onCreate(Bundle savedInstanceState) {
+                  // منع لقطة الشاشة وتسجيل الشاشة في كل التطبيق
+                  getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE);
                   super.onCreate(savedInstanceState);
                   getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
                   WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
@@ -125,8 +176,8 @@ jobs:
                       Insets bars = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.statusBars());
                       v.setPadding(0, 0, 0, ime.bottom);
                       android.view.ViewGroup.LayoutParams lp = topBar.getLayoutParams();
-                      // 60% من ارتفاع شريط الحالة (غيّر 0.6f لتكبير أو تصغير الشريط)
-                      int barH = Math.round(bars.top * 0.6f);
+                      // 80% من ارتفاع شريط الحالة (غيّر 0.8f لتكبير أو تصغير الشريط)
+                      int barH = Math.round(bars.top * 0.8f);
                       if (lp.height != barH) {
                           lp.height = barH;
                           topBar.setLayoutParams(lp);
@@ -172,6 +223,8 @@ jobs:
                               return true;
                           } catch (Exception e) {
                               e.printStackTrace();
+                              final String msg = String.valueOf(e.getMessage());
+                              runOnUiThread(() -> android.widget.Toast.makeText(MainActivity.this, "تعذر الحفظ: " + msg, android.widget.Toast.LENGTH_LONG).show());
                               return false;
                           }
                       }
