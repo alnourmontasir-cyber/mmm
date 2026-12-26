@@ -97,27 +97,30 @@ jobs:
               try{
                 if(!el.getClientRects().length) return false;
                 var cs=w.getComputedStyle(el);
-                return cs.visibility!=='hidden' && parseFloat(cs.opacity)>0.1 && cs.display!=='none';
+                return (el.hasAttribute('data-bok-hide')||cs.visibility!=='hidden') && parseFloat(cs.opacity)>0.1 && cs.display!=='none';
               }catch(e){return false;}
             }
             var lastShot=0;
-            function onChange(w,n){
+            function onChange(w,n,kind){
               try{
                 var el=n.nodeType===1?n:n.parentElement;
                 if(!el) return;
                 var t=el.textContent;
-                if(!t||t.length>80||!isReceipt(t)||!visible(w,el)) return;
+                if(!t||t.length>80||!isReceipt(t)) return;
+                var s=visible(w,el);
+                var prev=el.__bokShown;
+                el.__bokShown=s;
+                if(!s) return;
+                if(kind==='attributes'&&prev===true) return;
+                // إخفاء رسالة الصفحة نهائيًا (قبل أن تُرسم على الشاشة)
+                el.setAttribute('data-bok-hide','1');
+                el.style.setProperty('visibility','hidden','important');
                 var now=Date.now();
                 if(now-lastShot<3000) return;
                 lastShot=now;
                 var A=window.AndroidSave||(window.top&&window.top.AndroidSave)||(window.parent&&window.parent.AndroidSave);
                 if(!A||!A.captureScreen) return;
-                var old=el.style.cssText;
-                el.style.setProperty('visibility','hidden','important');
-                setTimeout(function(){
-                  try{A.captureScreen();}catch(e){}
-                  setTimeout(function(){try{el.style.cssText=old;}catch(e){}},300);
-                },150);
+                setTimeout(function(){try{A.captureScreen();}catch(e){}},150);
               }catch(e){}
             }
             function watch(w){
@@ -125,11 +128,14 @@ jobs:
                 var root=w.document.documentElement;
                 if(!root||w.__bokObsRoot===root) return;
                 w.__bokObsRoot=root;
+                var st=w.document.createElement('style');
+                st.textContent='[data-bok-hide]{visibility:hidden !important}';
+                root.appendChild(st);
                 new w.MutationObserver(function(ms){
                   for(var i=0;i<ms.length;i++){
                     var m=ms[i];
-                    if(m.type==='childList'){for(var j=0;j<m.addedNodes.length;j++) onChange(w,m.addedNodes[j]);}
-                    else onChange(w,m.target);
+                    if(m.type==='childList'){for(var j=0;j<m.addedNodes.length;j++) onChange(w,m.addedNodes[j],'childList');}
+                    else onChange(w,m.target,m.type);
                   }
                 }).observe(root,{childList:true,subtree:true,characterData:true,attributes:true});
               }catch(e){}
