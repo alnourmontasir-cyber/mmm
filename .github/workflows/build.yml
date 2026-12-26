@@ -174,13 +174,14 @@ jobs:
                   try{
                     var p=e.target;
                     for(var k=0;p&&k<6;k++,p=p.parentElement){
-                      var tx=norm(p.textContent||'').replace(/ة/g,'ه');
-                      if(tx.length>40) break;
-                      if(tx.indexOf('المعاملات')>-1&&tx.indexOf('السابق')>-1){
+                      var tx=norm(p.textContent||'').replace(/ة/g,'ه').trim();
+                      if(!tx) continue;
+                      // أول عنصر أب فيه نص: يجب أن يكون هو زر «المعاملات السابقة» نفسه (نص قصير) وليس الشريط كله
+                      if(tx.length<=24&&tx.indexOf('المعاملات')>-1&&tx.indexOf('السابق')>-1){
                         var S=window.AndroidSecure||(window.top&&window.top.AndroidSecure)||(window.parent&&window.parent.AndroidSecure);
                         if(S) S.setSecure(false);
-                        break;
                       }
+                      break;
                     }
                   }catch(err){}
                 },true);
