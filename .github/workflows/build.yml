@@ -202,7 +202,12 @@ jobs:
                       var tx=norm((p.textContent||'')+' '+lab).replace(/ة/g,'ه').trim();
                       if(!tx) continue;
                       if(tx.length<=30){
-                        if(tx.indexOf('المعاملات')>-1&&tx.indexOf('السابق')>-1) S.inTx=true;
+                        if(tx.indexOf('المعاملات')>-1&&tx.indexOf('السابق')>-1){
+                          S.inTx=true;
+                          // تضييق الشاشة للأسفل داخل شاشة المعاملات فقط (حتى يظهر الشريط ضمنها لا فوقها)
+                          var L=window.AndroidLayout||(window.top&&window.top.AndroidLayout)||(window.parent&&window.parent.AndroidLayout);
+                          if(L) L.setPushTop(true);
+                        }
                         else if(tx.indexOf('تحميل')>-1||tx.indexOf('تنزيل')>-1) S.dl=Date.now();
                       }
                       break;
@@ -289,6 +294,8 @@ jobs:
               private float swipeStartX = -1;
               private float swipeStartY = -1;
               private long swipeStartTime = 0;
+              private View rootView;
+              private boolean pushTop = false;
 
               @Override
               public void onCreate(Bundle savedInstanceState) {
@@ -300,7 +307,8 @@ jobs:
                   getWindow().setStatusBarColor(Color.WHITE);
                   getWindow().setNavigationBarColor(Color.TRANSPARENT);
                   View root = findViewById(android.R.id.content);
-                  // شريط أبيض يطفو فوق الشاشة (لا يصغّرها ولا يزيحها للأسفل)
+                  rootView = root;
+                  // شريط أبيض يطفو فوق الشاشة عادةً (لا يصغّرها)، ويضيق الشاشة للأسفل فقط في شاشة المعاملات
                   final View topBar = new View(this);
                   topBar.setBackgroundColor(Color.WHITE);
                   topBar.setElevation(100f);
@@ -310,10 +318,10 @@ jobs:
                   ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
                       Insets ime = insets.getInsets(WindowInsetsCompat.Type.ime());
                       Insets bars = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.statusBars());
-                      v.setPadding(0, 0, 0, ime.bottom);
-                      android.view.ViewGroup.LayoutParams lp = topBar.getLayoutParams();
                       // 80% من ارتفاع شريط الحالة (غيّر 0.8f لتكبير أو تصغير الشريط)
                       int barH = Math.round(bars.top * 0.8f);
+                      v.setPadding(0, pushTop ? barH : 0, 0, ime.bottom);
+                      android.view.ViewGroup.LayoutParams lp = topBar.getLayoutParams();
                       if (lp.height != barH) {
                           lp.height = barH;
                           topBar.setLayoutParams(lp);
@@ -335,6 +343,17 @@ jobs:
                           });
                       }
                   }, "AndroidSecure");
+                  // جسر لتضييق الشاشة للأسفل في شاشة محددة فقط (يصبح الشريط الأبيض ضمنها لا فوقها).
+                  // من الصفحة: AndroidLayout.setPushTop(true) للتضييق، وfalse للعودة لشريط عائم (يحدث تلقائيًا أيضًا عند أي رجوع)
+                  getBridge().getWebView().addJavascriptInterface(new Object() {
+                      @android.webkit.JavascriptInterface
+                      public void setPushTop(final boolean on) {
+                          runOnUiThread(() -> {
+                              pushTop = on;
+                              if (rootView != null) rootView.requestApplyInsets();
+                          });
+                      }
+                  }, "AndroidLayout");
                   // جسر لحفظ صورة في معرض الهاتف (مجلد Pictures/BOK).
                   // من الصفحة: AndroidSave.saveImage(dataUrl, "name.png") يرجع true عند النجاح.
                   getBridge().getWebView().addJavascriptInterface(new Object() {
@@ -369,9 +388,10 @@ jobs:
                       public void captureScreen() {
                           runOnUiThread(() -> {
                               try {
-                                  android.webkit.WebView wv = getBridge().getWebView();
-                                  android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(wv.getWidth(), wv.getHeight(), android.graphics.Bitmap.Config.ARGB_8888);
-                                  wv.draw(new android.graphics.Canvas(bmp));
+                                  // نلتقط الشاشة كاملة (المحتوى مع الشريط الأبيض) حتى يظهر الشريط في الصورة المحفوظة
+                                  android.view.View cap = (rootView != null) ? rootView : getBridge().getWebView();
+                                  android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(cap.getWidth(), cap.getHeight(), android.graphics.Bitmap.Config.ARGB_8888);
+                                  cap.draw(new android.graphics.Canvas(bmp));
                                   java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
                                   bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, bos);
                                   String d = "data:image/png;base64," + android.util.Base64.encodeToString(bos.toByteArray(), android.util.Base64.NO_WRAP);
@@ -421,6 +441,9 @@ jobs:
               // التطبيق، وfalse يعني أننا في الشاشة الرئيسية ولا يوجد ما نرجع إليه، فيُغلق
               // النشاط (يخرج من التطبيق) تماماً كما يُتوقع من زر/إيماءة الرجوع في أي تطبيق آخر.
               private void performBack() {
+                  // عند أي رجوع، تعود الشاشة لحالتها الطبيعية (الشريط يطفو فوقها بدل تضييقها)
+                  pushTop = false;
+                  if (rootView != null) rootView.requestApplyInsets();
                   try {
                       getBridge().getWebView().evaluateJavascript("window.__bokTxReset&&window.__bokTxReset();", null);
                   } catch (Exception e) {
