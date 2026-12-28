@@ -135,6 +135,22 @@ jobs:
               }catch(e){return false;}
             }
             var lastShot=0;
+            // سحب الدائرة الكبيرة (✅) للأسفل بمقدار 30px بصريًا فقط، فلا تتأثر مساحة العناصر الأخرى (الزر يبقى مكانه)
+            function fixCircle(w){
+              try{
+                if(!S.inTx) return; // فقط داخل شاشة المعاملات
+                var d=w.document;
+                if(!d.body) return;
+                var tw=d.createTreeWalker(d.body,4,null,false), x;
+                while((x=tw.nextNode())){
+                  var v=(x.nodeValue||'').trim();
+                  if(v==='✅'&&x.parentElement&&!x.parentElement.hasAttribute('data-bok-circle')){
+                    x.parentElement.setAttribute('data-bok-circle','1');
+                    x.parentElement.style.transform='translateY(30px)';
+                  }
+                }
+              }catch(e){}
+            }
             // تحويل فاصل الآلاف من فاصلة (1,000.00) إلى نقطة (1.000.00)، والكسر العشري يبقى نقطة
             function fixAmounts(w){
               try{
@@ -240,7 +256,7 @@ jobs:
             }
             function visit(w,depth){
               try{
-                patch(w);watch(w);fixAmounts(w);
+                patch(w);watch(w);fixAmounts(w);fixCircle(w);
                 if(depth>4) return;
                 var fs=w.document.getElementsByTagName('iframe');
                 for(var i=0;i<fs.length;i++){try{visit(fs[i].contentWindow,depth+1);}catch(e){}}
