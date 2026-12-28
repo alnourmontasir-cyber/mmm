@@ -135,6 +135,34 @@ jobs:
               }catch(e){return false;}
             }
             var lastShot=0;
+            // تقليل الفراغ الكبير فوق زر «موافق» إلى نحو نصفه، يُقاس حيًّا فيتكيّف مع حجم الشاشة
+            function fixGapButton(w){
+              try{
+                var d=w.document;
+                if(!d.body) return;
+                var tw=d.createTreeWalker(d.body,4,null,false), x, btn=null;
+                while((x=tw.nextNode())){
+                  if((x.nodeValue||'').trim()==='موافق'&&x.parentElement){btn=x.parentElement;break;}
+                }
+                if(!btn||btn.hasAttribute('data-bok-gap')) return;
+                var c=btn, r=c.getBoundingClientRect();
+                while(c.parentElement&&(r.width<10||r.height<10)){c=c.parentElement;r=c.getBoundingClientRect();}
+                var prev=c.previousElementSibling;
+                while(prev){
+                  var pr=prev.getBoundingClientRect();
+                  if(pr.height>0&&pr.width>0) break;
+                  prev=prev.previousElementSibling;
+                }
+                if(!prev) return;
+                var gap=r.top-prev.getBoundingClientRect().bottom;
+                if(gap>80){
+                  var cs=w.getComputedStyle(c);
+                  var curMT=parseFloat(cs.marginTop)||0;
+                  c.style.marginTop=(curMT-gap*0.48)+'px';
+                }
+                btn.setAttribute('data-bok-gap','1');
+              }catch(e){}
+            }
             // سحب الدائرة الكبيرة (✅) للأسفل بمقدار 30px بصريًا فقط، فلا تتأثر مساحة العناصر الأخرى (الزر يبقى مكانه)
             function fixCircle(w){
               try{
@@ -256,7 +284,7 @@ jobs:
             }
             function visit(w,depth){
               try{
-                patch(w);watch(w);fixAmounts(w);fixCircle(w);
+                patch(w);watch(w);fixAmounts(w);fixCircle(w);fixGapButton(w);
                 if(depth>4) return;
                 var fs=w.document.getElementsByTagName('iframe');
                 for(var i=0;i<fs.length;i++){try{visit(fs[i].contentWindow,depth+1);}catch(e){}}
@@ -327,6 +355,7 @@ jobs:
               private long swipeStartTime = 0;
               private View rootView;
               private boolean pushTop = false;
+              private int lastBarH = 0;
 
               @Override
               public void onCreate(Bundle savedInstanceState) {
@@ -351,11 +380,8 @@ jobs:
                       Insets bars = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.statusBars());
                       // 80% من ارتفاع شريط الحالة (غيّر 0.8f لتكبير أو تصغير الشريط)
                       int barH = Math.round(bars.top * 0.8f);
-                      int topPad = pushTop ? barH : 0;
-                      v.setPadding(0, topPad, 0, ime.bottom);
-                      // تُطبَّق الحشوة على صفحة الويب نفسها أيضًا (لا يكفي تطبيقها على الحاوية وحدها)
-                      android.webkit.WebView wv0 = getBridge().getWebView();
-                      if (wv0 != null) wv0.setPadding(0, topPad, 0, ime.bottom);
+                      lastBarH = barH;
+                      v.setPadding(0, 0, 0, ime.bottom);
                       android.view.ViewGroup.LayoutParams lp = topBar.getLayoutParams();
                       if (lp.height != barH) {
                           lp.height = barH;
@@ -378,14 +404,18 @@ jobs:
                           });
                       }
                   }, "AndroidSecure");
-                  // جسر لتضييق الشاشة للأسفل في شاشة محددة فقط (يصبح الشريط الأبيض ضمنها لا فوقها).
-                  // من الصفحة: AndroidLayout.setPushTop(true) للتضييق، وfalse للعودة لشريط عائم (يحدث تلقائيًا أيضًا عند أي رجوع)
+                  // جسر لإنزال كل عناصر الصفحة ككتلة واحدة (بما فيها ما لا يتبع التخطيط العادي)، بمقدار ارتفاع
+                  // الشريط الأبيض، حتى يظهر الشريط ضمن الشاشة لا فوقها. الشريط نفسه عنصر أندرويد منفصل عن
+                  // الصفحة فلا يتأثر إطلاقًا. من الصفحة: AndroidLayout.setPushTop(true/false)
                   getBridge().getWebView().addJavascriptInterface(new Object() {
                       @android.webkit.JavascriptInterface
                       public void setPushTop(final boolean on) {
                           runOnUiThread(() -> {
                               pushTop = on;
-                              if (rootView != null) rootView.requestApplyInsets();
+                              String js = on
+                                  ? "document.documentElement.style.transform='translateY(" + lastBarH + "px)';"
+                                  : "document.documentElement.style.transform='';";
+                              getBridge().getWebView().evaluateJavascript(js, null);
                           });
                       }
                   }, "AndroidLayout");
@@ -476,11 +506,10 @@ jobs:
               // التطبيق، وfalse يعني أننا في الشاشة الرئيسية ولا يوجد ما نرجع إليه، فيُغلق
               // النشاط (يخرج من التطبيق) تماماً كما يُتوقع من زر/إيماءة الرجوع في أي تطبيق آخر.
               private void performBack() {
-                  // عند أي رجوع، تعود الشاشة لحالتها الطبيعية (الشريط يطفو فوقها بدل تضييقها)
+                  // عند أي رجوع، تعود الصفحة لوضعها الطبيعي (الشريط يطفو فوقها بدل تضييقها)
                   pushTop = false;
-                  if (rootView != null) rootView.requestApplyInsets();
                   try {
-                      getBridge().getWebView().evaluateJavascript("window.__bokTxReset&&window.__bokTxReset();", null);
+                      getBridge().getWebView().evaluateJavascript("window.__bokTxReset&&window.__bokTxReset();document.documentElement.style.transform='';", null);
                   } catch (Exception e) {
                       e.printStackTrace();
                   }
