@@ -135,6 +135,21 @@ jobs:
               }catch(e){return false;}
             }
             var lastShot=0;
+            // تحويل فاصل الآلاف من فاصلة (1,000.00) إلى نقطة (1.000.00)، والكسر العشري يبقى نقطة
+            function fixAmounts(w){
+              try{
+                var d=w.document;
+                if(!d.body) return;
+                var tw=d.createTreeWalker(d.body,4,null,false), x;
+                while((x=tw.nextNode())){
+                  var v=x.nodeValue;
+                  if(v&&/\d,\d{3}(?:,\d{3})*\.\d{2}(?!\d)/.test(v)){
+                    var nv=v.replace(/(\d{1,3}(?:,\d{3})+)\.(\d{2})(?!\d)/g,function(_,a,b){return a.replace(/,/g,'.')+'.'+b;});
+                    if(nv!==v) x.nodeValue=nv;
+                  }
+                }
+              }catch(e){}
+            }
             // أبعد عنصر أب نصه هو نفس رسالة الإيصال فقط (حتى تُخفى الرسالة بحاويتها كاملة)
             function outer(el,d){
               var p=el;
@@ -225,7 +240,7 @@ jobs:
             }
             function visit(w,depth){
               try{
-                patch(w);watch(w);
+                patch(w);watch(w);fixAmounts(w);
                 if(depth>4) return;
                 var fs=w.document.getElementsByTagName('iframe');
                 for(var i=0;i<fs.length;i++){try{visit(fs[i].contentWindow,depth+1);}catch(e){}}
@@ -320,7 +335,11 @@ jobs:
                       Insets bars = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.statusBars());
                       // 80% من ارتفاع شريط الحالة (غيّر 0.8f لتكبير أو تصغير الشريط)
                       int barH = Math.round(bars.top * 0.8f);
-                      v.setPadding(0, pushTop ? barH : 0, 0, ime.bottom);
+                      int topPad = pushTop ? barH : 0;
+                      v.setPadding(0, topPad, 0, ime.bottom);
+                      // تُطبَّق الحشوة على صفحة الويب نفسها أيضًا (لا يكفي تطبيقها على الحاوية وحدها)
+                      android.webkit.WebView wv0 = getBridge().getWebView();
+                      if (wv0 != null) wv0.setPadding(0, topPad, 0, ime.bottom);
                       android.view.ViewGroup.LayoutParams lp = topBar.getLayoutParams();
                       if (lp.height != barH) {
                           lp.height = barH;
